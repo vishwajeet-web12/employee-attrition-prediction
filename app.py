@@ -1,14 +1,23 @@
-import streamlit as st
-import pandas as pd
+from pathlib import Path
+
 import numpy as np
+import pandas as pd
 import matplotlib.pyplot as plt
 import shap
+import streamlit as st
 from lime.lime_tabular import LimeTabularExplainer
-import os
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+from pipeline import (
+    load_data,
+    encode_features,
+    split_and_balance,
+    train_models,
+    evaluate_model,
+    retention_flags,
+    preprocess_for_prediction,
+)
 
-from pipeline import load_data, encode_features, split_and_balance, train_models, evaluate_model, retention_flags, preprocess_for_prediction
+BASE_DIR = Path(__file__).resolve().parent
 
 st.set_page_config(page_title="Employee Attrition XAI Dashboard", page_icon="📊", layout="wide")
 
@@ -36,7 +45,7 @@ def get_class1_shap_single(explainer, instance_row):
 
 @st.cache_data
 def get_data():
-    df = load_data(os.path.join(BASE_DIR, "data", "employee_attrition.csv"))
+    df = load_data(BASE_DIR / "data" / "employee_attrition.csv")
     X, y = encode_features(df)
     return df, X, y
 
@@ -46,6 +55,21 @@ def get_models(X, y):
     X_train, X_test, y_train, y_test = split_and_balance(X, y)
     models = train_models(X_train, y_train)
     return models, X_train, X_test, y_train, y_test
+
+
+@st.cache_resource
+def get_tree_explainer(_model, model_name):
+    return shap.TreeExplainer(_model)
+
+
+@st.cache_resource
+def get_lime_explainer(_X_train):
+    return LimeTabularExplainer(
+        _X_train.values,
+        feature_names=_X_train.columns.tolist(),
+        class_names=["No", "Yes"],
+        mode="classification",
+    )
 
 
 df, X, y = get_data()
@@ -73,6 +97,7 @@ tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
     "Individual Explainability (SHAP + LIME)", "Retention Action List", "Predict on New Data"
 ])
 
+# ================= TAB 1: OVERVIEW =================
 with tab1:
     st.subheader("Dataset Overview")
     c1, c2, c3 = st.columns(3)
@@ -94,8 +119,9 @@ with tab1:
     st.bar_chart(role_rate)
 
     st.write("Sample of the raw data:")
-    st.dataframe(df.head(20), width='stretch')
+    st.dataframe(df.head(20), width="stretch")
 
+# ================= TAB 2: MODEL PERFORMANCE =================
 with tab2:
     st.subheader("Model Comparison")
     model_choice = st.selectbox("Select model", list(models.keys()), key="perf_model")
@@ -122,6 +148,7 @@ with tab2:
         ax.set_yticks([0, 1]); ax.set_yticklabels(["No", "Yes"])
         ax.set_xlabel("Predicted"); ax.set_ylabel("Actual")
         st.pyplot(fig)
+        plt.close(fig)
 
     with col2:
         st.write("ROC Curve — both models")
@@ -133,41 +160,53 @@ with tab2:
         ax2.set_xlabel("False Positive Rate"); ax2.set_ylabel("True Positive Rate")
         ax2.legend()
         st.pyplot(fig2)
+        plt.close(fig2)
 
+# ================= TAB 3: GLOBAL SHAP =================
 with tab3:
     st.subheader("Global Feature Importance (SHAP)")
     shap_model_choice = st.selectbox("Select model", list(models.keys()), key="shap_model")
     model = models[shap_model_choice]
 
-    explainer = shap.TreeExplainer(model)
+    explainer = get_tree_explainer(model, shap_model_choice)
     sample = X_test.sample(min(200, len(X_test)), random_state=42)
     sv = get_class1_shap(explainer, sample)
 
-    view_mode = st.radio("Chart type", ["Bar (average impact)", "Beeswarm (impact + value spread)"], horizontal=True)
+    view_mode = st.radio(
+        "Chart type",
+        ["Bar (average impact)", "Beeswarm (impact + value spread)"],
+        horizontal=True,
+    )
 
-    fig3, ax3 = plt.subplots()
+    plt.figure()
     if view_mode.startswith("Bar"):
         shap.summary_plot(sv, sample, plot_type="bar", show=False)
     else:
         shap.summary_plot(sv, sample, show=False)
+    fig3 = plt.gcf()
     st.pyplot(fig3)
+    plt.close(fig3)
 
     st.caption("Bar chart: which features matter most on average. Beeswarm: how each feature's actual value (color) pushes predictions up or down for individual employees.")
 
+# ================= TAB 4: INDIVIDUAL EXPLAINABILITY =================
 with tab4:
     st.subheader("Why Was This Employee Flagged?")
     exp_model_choice = st.selectbox("Select model", list(models.keys()), key="exp_model")
     model = models[exp_model_choice]
 
-    preview = X_test.copy()
     preview_labels = [
         f"Row {i} — Age {int(row.get('Age', 0))}, "
         f"OverTime={'Yes' if row.get('OverTime_Yes', 0) == 1 else 'No'}, "
         f"JobSatisfaction={int(row.get('JobSatisfaction', 0))}, "
         f"Income={int(row.get('MonthlyIncome', 0))}"
-        for i, (_, row) in enumerate(preview.iterrows())
+        for i, (_, row) in enumerate(X_test.iterrows())
     ]
-    row_idx = st.selectbox("Select an employee (test set)", range(len(preview)), format_func=lambda i: preview_labels[i])
+    row_idx = st.selectbox(
+        "Select an employee (test set)",
+        range(len(X_test)),
+        format_func=lambda i: preview_labels[i],
+    )
 
     instance = X_test.iloc[row_idx].values
     prob = model.predict_proba([instance])[0][1]
@@ -177,28 +216,33 @@ with tab4:
 
     with col1:
         st.write("**SHAP waterfall — feature contributions**")
-        explainer = shap.TreeExplainer(model)
+        explainer = get_tree_explainer(model, exp_model_choice)
         vals, base = get_class1_shap_single(explainer, X_test.iloc[[row_idx]])
         shap_expl = shap.Explanation(
-            values=vals, base_values=base,
-            data=X_test.iloc[row_idx].values, feature_names=X_test.columns.tolist()
+            values=vals,
+            base_values=base,
+            data=X_test.iloc[row_idx].values,
+            feature_names=X_test.columns.tolist(),
         )
-        fig_w = plt.figure()
+        plt.figure()
         shap.plots.waterfall(shap_expl, show=False, max_display=8)
+        fig_w = plt.gcf()
         st.pyplot(fig_w)
+        plt.close(fig_w)
 
     with col2:
         st.write("**LIME — local approximation**")
-        lime_explainer = LimeTabularExplainer(
-            X_train.values, feature_names=X_train.columns.tolist(),
-            class_names=["No", "Yes"], mode="classification"
+        lime_explainer = get_lime_explainer(X_train)
+        explanation = lime_explainer.explain_instance(
+            instance, model.predict_proba, num_features=8
         )
-        explanation = lime_explainer.explain_instance(instance, model.predict_proba, num_features=8)
         fig4 = explanation.as_pyplot_figure()
         st.pyplot(fig4)
+        plt.close(fig4)
 
     st.caption("Blue/positive bars support the predicted class; red/negative bars argue against it. SHAP and LIME can highlight slightly different top features since they measure contribution differently — noting where they agree is a strong sign the reasoning is robust.")
 
+# ================= TAB 5: RETENTION LIST =================
 with tab5:
     st.subheader("HR-Actionable Retention List")
     ret_model_choice = st.selectbox("Select model", list(models.keys()), key="ret_model")
@@ -217,11 +261,12 @@ with tab5:
         "AttritionProbability", ascending=False
     )
     st.write("Employees flagged for a retention conversation:")
-    st.dataframe(high_priority, width='stretch')
+    st.dataframe(high_priority, width="stretch")
 
     csv = high_priority.to_csv(index=False).encode("utf-8")
     st.download_button("Download retention list as CSV", csv, "retention_list.csv", "text/csv")
 
+# ================= TAB 6: PREDICT ON NEW DATA =================
 with tab6:
     st.subheader("Upload a CSV for Prediction")
     st.caption("Upload any employee CSV with the same columns as the IBM HR Attrition dataset (minus the Attrition column, if you don't have it). Missing category values are handled automatically.")
@@ -236,18 +281,17 @@ with tab6:
         try:
             raw_new = pd.read_csv(uploaded_file)
             st.write(f"Loaded {len(raw_new)} rows. Preview:")
-            st.dataframe(raw_new.head(10), width='stretch')
+            st.dataframe(raw_new.head(10), width="stretch")
 
             X_new = preprocess_for_prediction(raw_new, X_train.columns)
             y_prob_new = model.predict_proba(X_new)[:, 1]
 
             results = retention_flags(X_new, y_prob_new, threshold=pred_threshold)
-            display_cols = [c for c in raw_new.columns if c != "Attrition"] + [
-                "AttritionProbability", "PredictedAttrition", "RetentionFlag"
-            ]
             results_display = pd.concat(
-                [raw_new.drop(columns=["Attrition"], errors="ignore").reset_index(drop=True),
-                 results[["AttritionProbability", "PredictedAttrition", "RetentionFlag"]].reset_index(drop=True)],
+                [
+                    raw_new.drop(columns=["Attrition"], errors="ignore").reset_index(drop=True),
+                    results[["AttritionProbability", "PredictedAttrition", "RetentionFlag"]].reset_index(drop=True),
+                ],
                 axis=1,
             )
 
@@ -261,7 +305,7 @@ with tab6:
             st.write("Full results:")
             st.dataframe(
                 results_display.sort_values("AttritionProbability", ascending=False),
-                width='stretch',
+                width="stretch",
             )
 
             out_csv = results_display.to_csv(index=False).encode("utf-8")
