@@ -1,11 +1,15 @@
-# Explainable AI for Employee Attrition Prediction
+## Explainable AI for Employee Attrition Prediction
 
-![Python](https://img.shields.io/badge/Python-3.9%2B-blue)
-![Streamlit](https://img.shields.io/badge/Streamlit-Dashboard-red)
-![scikit-learn](https://img.shields.io/badge/scikit--learn-Random%20Forest%20%7C%20GBM-orange)
+![Python](https://img.shields.io/badge/Python-3.12+-blue)
+![Streamlit](https://img.shields.io/badge/Streamlit-dashboard-red)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-ensemble-orange)
 ![Explainability](https://img.shields.io/badge/XAI-SHAP%20%2B%20LIME-green)
 
-A system that predicts which employees are likely to leave, **explains why** each prediction was made, and turns those explanations into a prioritized HR retention list. It is deployed as an interactive Streamlit dashboard.
+A system that predicts which employees are likely to leave, explains why each prediction was made, and turns those explanations into a prioritized HR retention list. It is deployed as an interactive Streamlit dashboard.
+
+💻 **Source Code:** [vishwajeet-web12/employee-attrition-prediction](https://github.com/vishwajeet-web12/employee-attrition-prediction)
+
+🔗 **Live Demo:** [Employee Attrition XAI Dashboard](https://employee-attrition-prediction-ewkhetjtvsqvczgqcffjkn.streamlit.app/)
 
 ## Why this project
 
@@ -13,13 +17,13 @@ Most attrition models are black boxes: they output a risk score, but HR cannot a
 
 ## Features
 
-- Two ensemble models compared side by side: **Random Forest** and **Gradient Boosting Machine**
-- Class imbalance handled with **SMOTE**, applied to the training set only
-- **Adjustable decision threshold** with a live sensitivity/specificity trade-off
-- **Global explainability** with SHAP (bar chart and beeswarm)
-- **Per-employee explainability** with a SHAP waterfall and LIME, shown side by side
-- **Rule-based retention layer** that flags high-priority employees
-- **Upload your own CSV** to score new employees and download the predictions
+- Two ensemble models compared side by side: Random Forest and Gradient Boosting Machine
+- Class imbalance handled with SMOTE, applied to the training set only
+- Adjustable decision threshold with a live sensitivity/specificity trade-off
+- Global explainability with SHAP (bar chart and beeswarm)
+- Per-employee explainability with a SHAP waterfall and LIME, shown side by side
+- Rule-based retention layer that flags high-priority employees
+- Upload your own CSV to score new employees and download the predictions
 
 ## Dashboard tabs
 
@@ -36,23 +40,23 @@ Most attrition models are black boxes: they output a risk score, but HR cannot a
 
 | Confusion matrices | ROC comparison |
 |---|---|
-| ![Confusion matrices](screenshots/03_confusion_matrices_both_models.png) | ![ROC](screenshots/04_roc_curve_comparison.png) |
+| ![Confusion matrices](screenshots/confusion_matrices.png) | ![ROC](screenshots/roc.png) |
 
 | Global SHAP importance | SHAP waterfall (one employee) |
 |---|---|
-| ![SHAP bar](screenshots/05_shap_bar_random_forest.png) | ![SHAP waterfall](screenshots/07_shap_waterfall_random_forest.png) |
+| ![SHAP bar](screenshots/shap_bar.png) | ![SHAP waterfall](screenshots/shap_waterfall.png) |
 
 ## Pipeline
 
-1. **Clean**: drop constant and ID columns (`EmployeeCount`, `StandardHours`, `Over18`, `EmployeeNumber`)
-2. **Engineer**: add `TenureRatio = YearsAtCompany / (TotalWorkingYears + 1)`
-3. **Encode**: one-hot encode categorical columns
-4. **Split**: 80/20 stratified train/test split
-5. **Balance**: SMOTE on the training set only
-6. **Train**: Random Forest (300 trees) and GBM (200 estimators, learning rate 0.1, depth 3)
-7. **Evaluate**: accuracy, precision, recall, F1, specificity, AUC-ROC at an adjustable threshold
-8. **Explain**: SHAP (global and local) and LIME (local)
-9. **Act**: rule-based retention flag
+1. **Clean:** drop constant and ID columns (`EmployeeCount`, `StandardHours`, `Over18`, `EmployeeNumber`)
+2. **Engineer:** add `TenureRatio = YearsAtCompany / (TotalWorkingYears + 1)`
+3. **Encode:** one-hot encode categorical columns
+4. **Split:** 80/20 stratified train/test split
+5. **Balance:** SMOTE on the training set only
+6. **Train:** Random Forest (300 trees) and GBM (200 estimators, learning rate 0.1, depth 3)
+7. **Evaluate:** accuracy, precision, recall, F1, specificity, AUC-ROC at an adjustable threshold
+8. **Explain:** SHAP (global and local) and LIME (local)
+9. **Act:** rule-based retention flag
 
 ## Results
 
@@ -83,7 +87,7 @@ Accuracy alone is misleading here because about 84% of employees stay. Recall, F
 
 ## Explainability
 
-- **SHAP** gives global feature importance and a per-employee waterfall. The strongest drivers across both models are OverTime, MonthlyIncome, JobSatisfaction, Department and YearsWithCurrManager.
+- **SHAP** gives global feature importance and a per-employee waterfall. The strongest drivers across both models are `OverTime`, `MonthlyIncome`, `JobSatisfaction`, `Department` and `YearsWithCurrManager`.
 - **LIME** fits a simple local model around one employee. Because SHAP and LIME rest on different mathematics, agreement between them is evidence that the model's reasoning is robust.
 
 ## Retention rule
@@ -99,8 +103,8 @@ On the test set this flags 12 of 294 employees (4.1%). The rule is independent o
 ## Quick start
 
 ```bash
-git clone https://github.com/<your-username>/<your-repo>.git
-cd <your-repo>
+git clone https://github.com/vishwajeet-web12/employee-attrition-prediction.git
+cd employee-attrition-prediction
 pip install -r requirements.txt
 streamlit run app.py
 ```
@@ -122,11 +126,16 @@ To try the upload tab, use `data/sample_upload_for_testing.csv`. The file needs 
 └── screenshots/           # Images used in this README
 ```
 
+## Deployment
+
+The app is deployed on Streamlit Community Cloud from the `main` branch, with `app.py` as the entry point. Dependencies come from `requirements.txt`. Both models are trained on first load, so the first start after a sleep can take a minute.
+
 ## Technical notes
 
 - SHAP returns different array shapes for Random Forest (3D) and GBM (2D), including the base value. Helper functions normalize both so the dashboard works with either model.
 - Uploaded CSVs are aligned to the training columns with `reindex(..., fill_value=0)`, so files missing some categories still score correctly.
-- Data loading and model training are cached with `st.cache_data` and `st.cache_resource`, so they run once per session.
+- Data loading and model training are cached with `st.cache_data` and `st.cache_resource`, so they run once per session. The SHAP and LIME explainers are cached the same way.
+- File paths are resolved from the location of `app.py`, so the app runs the same locally and on the server.
 
 ## Limitations and future work
 
@@ -141,4 +150,4 @@ To try the upload tab, use `data/sample_upload_for_testing.csv`. The file needs 
 
 ## Author
 
-Vishwajeet, B.Tech Computer Science Engineering
+**Vishwajeet**, B.Tech Computer Science Engineering
